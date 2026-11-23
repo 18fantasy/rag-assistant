@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>笔记问答</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      color: #1f2925;
+      background: #f5f7f4;
+      line-height: 1.65;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(100% - 2rem, 46rem); margin: clamp(2rem, 8vw, 5rem) auto; }
+    h1 { margin: 0 0 .25rem; font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.04em; }
+    header p { margin: 0 0 1.75rem; color: #485850; }
+    form, #result {
+      padding: clamp(1rem, 4vw, 1.5rem);
+      border: 1px solid #dce4df;
+      border-radius: 1rem;
+      background: #fff;
+    }
+    label { display: block; font-weight: 650; margin-bottom: .5rem; }
+    textarea, button { font: inherit; }
+    textarea {
+      display: block;
+      width: 100%;
+      min-height: 6rem;
+      padding: .75rem;
+      border: 1px solid #a9b8b0;
+      border-radius: .6rem;
+      resize: vertical;
+      color: inherit;
+      background: #fcfdfc;
+    }
+    :focus-visible { outline: 3px solid #468771; outline-offset: 3px; }
+    button {
+      margin-top: .9rem;
+      padding: .5rem 1.2rem;
+      border: 0;
+      border-radius: .55rem;
+      background: #215c49;
+      color: #fff;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button:hover { background: #194b3b; }
+    button:disabled { opacity: .7; cursor: wait; }
+    #status { color: #485850; margin: .75rem 0; }
+    #status[data-state="error"] { color: #9b302c; }
+    #result { margin-top: 1rem; }
+    h2 { margin: 0 0 .5rem; font-size: 1.25rem; }
+    #answer, details p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+    #source-section { margin-top: 1.45rem; padding-top: 1rem; border-top: 1px solid #dce4df; }
+    details { margin-top: .5rem; padding: .65rem .8rem; border-radius: .5rem; background: #eff4f0; }
+    summary { cursor: pointer; overflow-wrap: anywhere; }
+    details p { padding-top: .5rem; color: #37443e; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>笔记问答</h1>
+      <p>向知识库提问，展开出处核对原文。</p>
+    </header>
+    <form id="ask-form">
+      <label for="question">你的问题</label>
+      <textarea id="question" required placeholder="例如：记账本的月度统计怎么算？"></textarea>
+      <button id="submit" type="submit">提问</button>
+    </form>
+    <p id="status" role="status"></p>
+    <article id="result" hidden aria-labelledby="answer-title">
+      <h2 id="answer-title">回答</h2>
+      <p id="answer"></p>
+      <section id="source-section" hidden aria-labelledby="sources-title">
+        <h2 id="sources-title">出处</h2>
+        <div id="sources"></div>
+      </section>
+    </article>
+  </main>
+  <script>
+    const form = document.querySelector("#ask-form");
+    const questionInput = document.querySelector("#question");
+    const submitButton = document.querySelector("#submit");
+    const status = document.querySelector("#status");
+    const result = document.querySelector("#result");
+    const answer = document.querySelector("#answer");
+    const sourceSection = document.querySelector("#source-section");
+    const sources = document.querySelector("#sources");
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const question = questionInput.value.trim();
+      if (!question) {
+        status.dataset.state = "error";
+        status.textContent = "请输入问题。";
+        questionInput.focus();
+        return;
+      }
+
+      submitButton.disabled = true;
+      result.hidden = true;
+      status.dataset.state = "";
+      status.textContent = "正在查询笔记并生成回答…";
+      try {
+        const response = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+        if (!response.ok) {
+          throw new Error("接口返回 " + response.status + "，请稍后重试。");
+        }
+        const data = await response.json();
+        answer.textContent = data.answer;
+        sources.replaceChildren();
+        for (const source of data.sources) {
+          const detail = document.createElement("details");
+          const title = document.createElement("summary");
+          title.textContent = "[" + source.id + "] " + source.file;
+          const excerpt = document.createElement("p");
+          excerpt.textContent = source.text;
+          detail.append(title, excerpt);
+          sources.append(detail);
+        }
+        sourceSection.hidden = data.sources.length === 0;
+        result.hidden = false;
+        status.textContent = "已收到回答。";
+      } catch (error) {
+        status.dataset.state = "error";
+        status.textContent = error instanceof TypeError
+          ? "请求失败，请检查服务是否正在运行。"
+          : error.message;
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

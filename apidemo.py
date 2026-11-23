@@ -1,11 +1,20 @@
+from pathlib import Path
+
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field
 from 问答 import 检索,问模型
 app = FastAPI()
+网页路径 = Path(__file__).with_name("index.html")
 
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1)
+
+
+@app.get("/", include_in_schema=False)
+def 首页():
+    return FileResponse(网页路径, media_type="text/html")
 
 
 @app.post("/ask")
