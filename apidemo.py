@@ -1,9 +1,8 @@
 from pathlib import Path
-
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from pydantic import BaseModel,Field
-from 问答 import 检索,问模型
+from 问答 import 检索RRF as 检索, 问模型
 app = FastAPI()
 网页路径 = Path(__file__).with_name("index.html")
 
@@ -24,6 +23,8 @@ def ask(body: AskRequest):
     if not top:
         return {"answer": f"材料里没有", "sources": []}
     答案 = 问模型(问题, top)
+    if 答案.strip() in {"材料里没有", "材料里没有。"}:
+        return {"answer": "材料里没有。", "sources": []}
     表 = []
     for i,(分, 块) in enumerate(top,1):
         表.append({"id":i, "file": 块["file"], "text": 块["text"]})

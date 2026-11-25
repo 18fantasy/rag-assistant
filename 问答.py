@@ -18,6 +18,7 @@ spec = importlib.util.spec_from_file_location(
 检索模块 = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(检索模块)
 检索 = 检索模块.检索
+检索RRF = 检索模块.检索RRF
 def 拼材料(top):
     段 = []
     for i, (分, 块) in enumerate(top, 1):

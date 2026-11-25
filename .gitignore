@@ -13,6 +13,9 @@ __pycache__/
 *.jsonl
 索引.json
 向量.json
+本地向量.json
+本地向量.json.tmp
+.model-cache/
 练习.py
 .env
 _backup_*.py
