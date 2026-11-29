@@ -1,22 +1,28 @@
-import sys
-import os
-import json
+import argparse
 import datetime
-import importlib.util
-def 加载(名字, 路径):
-    spec = importlib.util.spec_from_file_location(名字, 路径)
-    模块 = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(模块)
-    return 模块
-根 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-版本 = sys.argv[1] if len(sys.argv) > 1 else "v0.1"
-题库 = {"v0.1": "评测题.json", "v0.2": "评测题_v02.json"}[版本]
+import json
+from pathlib import Path
+import sys
 
-检索模块 = 加载("检索模块", 根 + r"\检索.py")
-问答模块 = 加载("问答模块", 根 + r"\问答.py")
-检索 = 检索模块.检索
-问模型 = 问答模块.问模型
-with open(根 + "\\eval\\" + 题库, encoding="utf-8") as f:
+题库表 = {"v0.1": "评测题.json", "v0.2": "评测题_v02.json"}
+parser = argparse.ArgumentParser(description="默认按网页 RRF 入口评测。提供字面权重时运行归一混合对照。")
+parser.add_argument("版本", nargs="?", default="v0.1", choices=题库表)
+parser.add_argument("字面权重", nargs="?", type=float)
+参数 = parser.parse_args()
+版本 = 参数.版本
+字面权重 = 参数.字面权重
+if 字面权重 is not None and not 0 <= 字面权重 <= 1:
+    parser.error("字面权重必须在 0 和 1 之间。")
+模式 = "RRF" if 字面权重 is None else f"归一混合（字面权重={字面权重}）"
+文件模式 = "rrf" if 字面权重 is None else f"权{字面权重}"
+报告目录 = Path(__file__).resolve().parent
+sys.path.insert(0, str(报告目录.parent))
+
+from apidemo import AskRequest, ask
+from 问答 import 检索模块, 问模型
+
+题库 = 题库表[版本]
+with (报告目录 / 题库).open(encoding="utf-8") as f:
     包 = json.load(f)
 题目 = 包["题目"]
 时间 = datetime.datetime.now().strftime("%Y%m%d_%H%M")
@@ -27,7 +33,10 @@ for 题 in 题目:
     问题 = 题["问题"]
     print(f"[{版本}] 第 {题['题号']} 题…", flush=True)
     try:
-        答案 = 问模型(问题, 检索(问题))
+        if 字面权重 is None:
+            答案 = ask(AskRequest(question=问题))["answer"]
+        else:
+            答案 = 问模型(问题, 检索模块.检索混合(问题, 字面权重=字面权重))
         状态 = "正常"
         成功数 += 1
     except Exception as e:
@@ -47,13 +56,15 @@ for 题 in 题目:
 """)
 
 头 = f"""# 跑批原始输出 · 题库 {版本}
-
+- 检索模式：{模式}
+- 索引：{len(检索模块.全部块)} 块，指纹 {检索模块.索引指纹(检索模块.全部块)}
 - 题库版本：{版本}（{包['题数']} 题：{题库}）
 - 跑批时间：{时间}
 - 脚本：评测.py ｜ temperature=0 ｜ top-k=3
 - 统计：成功 {成功数} / 出错 {出错数}（分母＝成功数）
 - 说明：本文件只记原始答案，判定与依据见 `成绩单_{版本}_{时间}.md`
 """
-with open(根 + f"\\eval\\跑批原始_{版本}_{时间}.md", "w", encoding="utf-8") as f:
-    f.write(头 + "\n".join(行s))
-print(f"完成 → 跑批原始_{版本}_{时间}.md（成功 {成功数} / 出错 {出错数}）")
+报告 = 报告目录 / f"跑批原始_{版本}_{文件模式}_{时间}.md"
+报告.write_text(头 + "\n".join(行s), encoding="utf-8")
+print(f"完成 → {报告.name}（成功 {成功数} / 出错 {出错数}）")
+raise SystemExit(int(出错数 > 0))

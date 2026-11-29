@@ -29,6 +29,33 @@ def 证据匹配(块, 文件, 原文):
     return (路径 == 文件 or 路径.endswith("/" + 文件)) and 原文 in 块["text"]
 
 
+def 拆题(题):
+    if len(题) == 3:
+        问题, 文件, 原文 = 题
+        return 问题, [(文件, 原文)]
+    问题, 证据列表 = 题
+    return 问题, 证据列表
+
+
+def 校验题目(题目):
+    if not isinstance(题目, list) or not 题目:
+        raise ValueError("题目 JSON 必须是非空数组。")
+    for 序号, 题 in enumerate(题目, 1):
+        if isinstance(题, list) and len(题) in (2, 3):
+            问题, 证据列表 = 拆题(题)
+            if (
+                isinstance(问题, str) and 问题.strip()
+                and isinstance(证据列表, list) and 证据列表
+                and all(
+                    isinstance(证据, (list, tuple)) and len(证据) == 2
+                    and all(isinstance(字段, str) and 字段.strip() for 字段 in 证据)
+                    for 证据 in 证据列表
+                )
+            ):
+                continue
+        raise ValueError(f"第 {序号} 题格式有误，应为 [问题, 文件, 原文] 或 [问题, [[文件, 原文], …]]。")
+
+
 def 倒数排名融合(字面榜, 向量榜, 常数=60):
     候选 = {}
     分数 = defaultdict(float)
@@ -76,6 +103,10 @@ def 方案榜单(检索, 问题, 深度列表, 模型):
         RRF = 倒数排名融合(字面榜[:深度], 向量榜[:深度])[:深度]
         榜单[f"归一混合@{深度}"] = 混合
         榜单[f"RRF@{深度}"] = RRF
+        with patch.object(检索, "向量打分", return_value=向量分):
+            榜单[f"RRF@{深度} + README 路径召回"] = (
+                检索.检索RRF(问题, k=深度, 候选深度=深度)
+            )
         精排输入[f"归一混合+精排@{深度}"] = 混合
         精排输入[f"RRF+精排@{深度}"] = RRF
     if 模型 is not None:
@@ -85,14 +116,19 @@ def 方案榜单(检索, 问题, 深度列表, 模型):
 
 
 def 运行对照(检索, 题目, 深度列表, 模型):
-    命中数 = defaultdict(int)
+    候选命中数 = defaultdict(int)
+    前三命中数 = defaultdict(int)
     已评测 = 0
     失败 = 0
-    for 问题, 文件, 原文 in 题目:
+    for 题 in 题目:
+        问题, 证据列表 = 拆题(题)
         print(f"\n{问题}")
-        标准块 = {块编号(块) for 块 in 检索.全部块 if 证据匹配(块, 文件, 原文)}
+        标准块 = {
+            块编号(块) for 块 in 检索.全部块
+            if any(证据匹配(块, 文件, 原文) for 文件, 原文 in 证据列表)
+        }
         if not 标准块:
-            print(f"  跳过：索引里找不到 {文件} 中包含「{原文}」的块。")
+            print("  跳过：索引里没有匹配本题任一证据的块。")
             continue
         try:
             榜单列表 = 方案榜单(检索, 问题, 深度列表, 模型)
@@ -104,15 +140,21 @@ def 运行对照(检索, 题目, 深度列表, 模型):
         已评测 += 1
         for 方案, 榜单 in 榜单列表.items():
             名次 = next((i for i, (_, 块) in enumerate(榜单, 1) if 块编号(块) in 标准块), None)
-            命中数[方案] += 名次 is not None and 名次 <= 3
+            候选命中数[方案] += 名次 is not None
+            前三命中数[方案] += 名次 is not None and 名次 <= 3
             排名 = f"第 {名次}" if 名次 is not None else f"未进入候选（{len(榜单)} 块）"
             print(f"  {方案}  {排名}")
     if 已评测:
-        print("\n命中前三（仅计成功评测的题）")
-        for 方案, 数量 in 命中数.items():
-            print(f"  {方案}  {数量}/{已评测}")
+        print("\n按题统计（每题至少命中一块标准证据，仅计成功评测的题）")
+        print("| 方案 | 候选召回命中率 | 前三命中率 |")
+        print("|---|---:|---:|")
+        for 方案, 候选数 in 候选命中数.items():
+            显示方案 = 方案 if "@" in 方案 else f"{方案}@{max(深度列表)}"
+            前三数 = 前三命中数[方案]
+            print(f"| {显示方案} | {候选数}/{已评测}（{候选数 / 已评测:.1%}）"
+                  f" | {前三数}/{已评测}（{前三数 / 已评测:.1%}） |")
     print(f"评测成功 {已评测} 题，失败 {失败} 题，缺标准原文 {len(题目) - 已评测 - 失败} 题。")
-    return int(not 已评测 or bool(失败))
+    return int(已评测 != len(题目))
 
 
 def main():
@@ -120,7 +162,7 @@ def main():
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="包含检索.py和索引.json的项目目录")
     parser.add_argument("--depths", nargs="+", type=int, default=[20, 40], help="逐组比较的候选深度")
     parser.add_argument("--reranker", help="精排模型名或本地模型目录。留空只跑精排前的方案。")
-    parser.add_argument("--cases", type=Path, help="自定义 JSON，每一项为 [问题, 相对文件路径, 证据原文]")
+    parser.add_argument("--cases", type=Path, help="自定义 JSON，每题为 [问题, 文件, 原文] 或 [问题, [[文件, 原文], …]]")
     args = parser.parse_args()
     深度 = sorted(set(args.depths))
     if min(深度) < 3:
@@ -135,14 +177,9 @@ def main():
     if args.cases:
         try:
             题目 = json.loads(args.cases.read_text(encoding="utf-8-sig"))
+            校验题目(题目)
         except (OSError, ValueError) as 错误:
             parser.error(f"无法读取题目：{错误}")
-        if not isinstance(题目, list) or not 题目 or not all(
-            isinstance(项, list) and len(项) == 3
-            and all(isinstance(字段, str) and 字段.strip() for 字段 in 项)
-            for 项 in 题目
-        ):
-            parser.error("题目 JSON 必须是非空数组，每项是 [问题, 相对文件路径, 证据原文]。")
 
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(项目))
