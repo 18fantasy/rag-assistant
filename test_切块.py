@@ -73,3 +73,11 @@ def test_切块尾巴超过重叠一个字(tmp_path):
     结果 = 三号.切一个文件(str(文件), str(tmp_path))
     assert len(结果) == 3
     assert 结果[-1]["start"] + len(结果[-1]["text"]) == 长度
+
+
+def test_扫描排除隐藏Markdown和隐藏目录(tmp_path):
+    (tmp_path / ".workbuddy").mkdir()
+    (tmp_path / ".workbuddy" / "内部.md").write_text("不扫描", encoding="utf-8")
+    for name in ("Z.MD", "A.md", ".隐藏.md"):
+        (tmp_path / name).write_text("内容", encoding="utf-8")
+    assert [os.path.basename(路径) for 路径 in 三号.扫文件(tmp_path)] == ["A.md", "Z.MD"]

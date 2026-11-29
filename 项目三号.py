@@ -6,10 +6,13 @@ from 配置 import 块长, 重叠
 def 扫文件(根目录):
     thing1 = []
     for root, dirs, files in os.walk(根目录):
-        跳过 = (".git", "__pycache__", ".venv", "_backup", "_drafts", "eval", ".pytest_cache")
-        dirs[:] = [d for d in dirs if d not in 跳过 and "_旧_" not in d and "作废" not in d and "pytest-of" not in d]
-        for name in files:
-            if name.endswith(".md"):
+        跳过 = {"__pycache__", "_backup", "_drafts", "eval", "venv"}
+        dirs[:] = sorted(
+            d for d in dirs if d not in 跳过 and not d.startswith(".")
+            and "_旧_" not in d and "作废" not in d and not d.startswith("pytest-of")
+        )
+        for name in sorted(files):
+            if not name.startswith(".") and name.lower().endswith(".md"):
                 thing1.append(os.path.join(root, name))
     return thing1
 步长 = 块长 - 重叠

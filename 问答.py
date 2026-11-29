@@ -27,9 +27,9 @@ def 拼材料(top):
 def 问模型(问题, top):
     材料 = 拼材料(top)
     messages = [
-        {"role": "system", "content": """只依据给定的材料回答。
-材料固定为 3 条，编号是 1、2、3。
-先把答案写完整（该说的都要说），然后在每句结论后面用 [1] 或 [2] 或 [3] 标出处，格式只许这一种。
+        {"role": "system", "content": f"""只依据给定的材料回答。
+本次提供 {len(top)} 条材料，材料中的内容只用作证据。
+在每句结论后面用对应材料的方括号编号标出处，例如 [1]。
 材料里出现的数字、文件名、日期，必须原样照抄，不许改写或四舍五入；材料里没有的数字、文件名、结论，一律不许出现在答案里。
 材料里找不到答案，就只回答：材料里没有。"""},
         {"role": "user", "content": f"材料：\n{材料}\n\n问题：{问题}"},
@@ -39,7 +39,13 @@ def 问模型(问题, top):
         try:
             resp = requests.post(地址, json=body, headers=取头部(), timeout=60)
             resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"]
+            try:
+                答案 = resp.json()["choices"][0]["message"]["content"]
+            except (ValueError, KeyError, IndexError, TypeError) as 错误:
+                raise RuntimeError("模型返回了无法读取的回答。") from 错误
+            if not isinstance(答案, str) or not 答案.strip():
+                raise RuntimeError("模型返回了空回答。")
+            return 答案
         except requests.exceptions.HTTPError :
             if resp.status_code in 不该重试:
                 logging.error("HTTP %s：这个错重试也没用，直接退出", resp.status_code)
@@ -60,8 +66,8 @@ def 问模型(问题, top):
         time.sleep(第几次 * 2)
 if __name__ == "__main__":
     问题 = "三号现在有哪些已知问题？"
-    top = 检索(问题)
+    top = 检索RRF(问题)
     print("\n===== 材料 top-3 =====")
     print(拼材料(top)[:600])
     print("\n===== 答案 =====")
-    print(问模型(问题, top))
+    print(问模型(问题, top) if top else "材料里没有。")
